@@ -1,0 +1,38 @@
+services:
+  tailscale:
+    image: tailscale/tailscale:latest
+    hostname: bms-monitor-ts
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_EXTRA_ARGS=--exit-node=${TS_EXIT_NODE} --exit-node-allow-lan-access=true
+    volumes:
+      - tailscale_state:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    ports:
+      - "8642:8642"
+    restart: unless-stopped
+
+  bms-monitor:
+    build: .
+    network_mode: "service:tailscale"
+    depends_on:
+      - tailscale
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8642
+      - BMS_DATA_DIR=/data
+      - BMS_TELEGRAM_BOT_TOKEN=${BMS_TELEGRAM_BOT_TOKEN}
+      - BMS_TELEGRAM_CHAT_ID=${BMS_TELEGRAM_CHAT_ID}
+      - BMS_NTFY_TOPIC=${BMS_NTFY_TOPIC:-}
+    volumes:
+      - bms_data:/data
+    restart: unless-stopped
+
+volumes:
+  tailscale_state:
+  bms_data:
