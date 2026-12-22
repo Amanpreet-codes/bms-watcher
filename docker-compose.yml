@@ -5,7 +5,10 @@ services:
     environment:
       - TS_AUTHKEY=${TS_AUTHKEY}
       - TS_STATE_DIR=/var/lib/tailscale
-      - TS_EXTRA_ARGS=--exit-node=${TS_EXIT_NODE} --exit-node-allow-lan-access=true
+      - TS_EXTRA_ARGS=--exit-node=${TS_EXIT_NODE} --exit-node-allow-lan-access=true --accept-dns=false
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     volumes:
       - tailscale_state:/var/lib/tailscale
     devices:
