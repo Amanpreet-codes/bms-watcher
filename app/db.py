@@ -176,7 +176,7 @@ def get_settings() -> dict[str, str]:
     # env vars win (handy for Docker / headless servers)
     for k in s:
         env = os.getenv(f"BMS_{k.upper()}")
-        if env is not None:
+        if env:
             s[k] = env
     return s
 
