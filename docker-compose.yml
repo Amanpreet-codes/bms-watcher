@@ -23,7 +23,6 @@ services:
       - HTTP_PROXY=http://tailscale:1080
       - BMS_TELEGRAM_BOT_TOKEN=${BMS_TELEGRAM_BOT_TOKEN}
       - BMS_TELEGRAM_CHAT_ID=${BMS_TELEGRAM_CHAT_ID}
-      - BMS_NTFY_TOPIC=${BMS_NTFY_TOPIC:-}
     ports:
       - "8642:8642"
     volumes:
