@@ -132,7 +132,7 @@ def public_settings() -> dict[str, Any]:
     out["jitter_sec"] = int(s.get("jitter_sec") or 0)
     out["api_token_required"] = bool(auth.API_TOKEN)
     out["telegram_bot_status"] = bot.status
-    out["cities"] = sorted(k for k in parse.REGIONS if k not in ("delhi", "bangalore"))
+    out["cities"] = sorted(k for k in parse.REGIONS if k not in ("delhi", "bangalore", "national-capital-region-ncr"))
     return out
 
 

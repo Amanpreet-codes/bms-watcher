@@ -79,3 +79,11 @@ def test_summary_flags_unchecked_dates():
     assert "Not checked this time: 22 Dec" in lines[1]
     r["scanned"].append("20261222")
     assert not any("Not checked" in x for x in parse.date_summary(r, "Radiance"))
+
+
+def test_ncr_url_slug_region():
+    r = parse.parse_movie_input(
+        "https://in.bookmyshow.com/movies/national-capital-region-ncr/dune-part-three/ET00491771", "chennai")
+    assert r is not None and r.city == "national-capital-region-ncr"
+    rc, _, lat, lon, gh = parse.region_for(r.city)
+    assert (rc, lat, lon, gh) == ("NCR", "28.613", "77.209", "ttn")

@@ -22,6 +22,7 @@ REGIONS = {
     "chennai": ("CHEN", "chennai", "13.056", "80.206", "tf3"),
     "mumbai": ("MUMBAI", "mumbai", "19.076", "72.878", "te7"),
     "delhi-ncr": ("NCR", "delhi-ncr", "28.613", "77.209", "ttn"),
+    "national-capital-region-ncr": ("NCR", "national-capital-region-ncr", "28.613", "77.209", "ttn"),
     "delhi": ("NCR", "delhi-ncr", "28.613", "77.209", "ttn"),
     "bengaluru": ("BANG", "bengaluru", "12.972", "77.594", "tdr"),
     "bangalore": ("BANG", "bengaluru", "12.972", "77.594", "tdr"),
