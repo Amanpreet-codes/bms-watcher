@@ -27,8 +27,8 @@ from .bms import Variant, pick_default, variants
 
 log = logging.getLogger("telegram-bot")
 HELP = (
-    "🎟️ <b>BookMyShow Monitor</b>\n\n"
-    "Send a <b>movie name</b> or a <b>BookMyShow link</b> to start watching it, "
+    "🎟️ <b>BookMyShow &amp; PVR Monitor</b>\n\n"
+    "Send a <b>movie name</b>, a <b>BookMyShow link</b>, or a <b>PVR Cinemas link</b> (moviesessions or seatlayout) to start watching it, "
     "or use:\n"
     "/add – watch a movie (I'll ask city, theatre, timing)\n"
     "One line: <code>/add doomsday | madurai | radials | 5</code>\n"
@@ -143,7 +143,7 @@ class Bot:
             if arg.strip():
                 await self.on_movie(chat, arg.strip())
             else:
-                await self.send(chat, f"🎬 Which movie? Send its name or BookMyShow link.\n(city: <b>{html.escape(city)}</b>, change with /city)")
+                await self.send(chat, f"🎬 Which movie? Send its name, BookMyShow link, or PVR Cinemas link.\n(city: <b>{html.escape(city)}</b>, change with /city)")
         elif cmd == "/list":
             await self.on_list(chat)
         elif cmd == "/check":
@@ -192,7 +192,12 @@ class Bot:
         city = self._city()
         ref = parse.parse_movie_input(text, city)
         if ref:
-            await self.ask_theatre(chat, ref)
+            if ref.event_code.startswith("PVRSL:"):
+                self.sessions[chat] = {"step": "interval", "ref": ref, "region": "", "theatre": ""}
+                await self.send(chat, "🎟 <b>PVR Seat Layout</b>\n\n⏱ How often should I check?",
+                                self.interval_buttons("ni"))
+            else:
+                await self.ask_theatre(chat, ref)
             return
         found = await self.search(chat, city, text)
         if not found:
@@ -260,7 +265,7 @@ class Bot:
             if not ref:
                 return
         ref.city = city
-        if warn:
+        if warn and not ref.event_code.startswith("PVR"):
             await self.send(chat, warn)
         await self.create(chat, ref, theatre, interval, region)
 
@@ -294,7 +299,7 @@ class Bot:
             return
         city, region, warn = self.resolve_city(text)
         ref.city = city
-        if warn:
+        if warn and not ref.event_code.startswith("PVR"):
             await self.send(chat, warn)
         await self.ask_theatre(chat, ref, region)
 
@@ -349,7 +354,8 @@ class Bot:
 
     def watch_buttons(self, w: dict) -> Markup:
         url = (w.get("last_result") or {}).get("booking_url")
-        book = [[{"text": "🎟 Book on BookMyShow", "url": url}]] if w["status"] == "open" and url else []
+        site = "PVR Cinemas" if str(w.get("event_code", "")).startswith("PVR") else "BookMyShow"
+        book = [[{"text": f"🎟 Book on {site}", "url": url}]] if w["status"] == "open" and url else []
         return book + [[{"text": "🔄 Check", "callback_data": f"chk:{w['id']}"},
                  {"text": "✏️ Edit", "callback_data": f"edit:{w['id']}"}],
                 [{"text": "⏸ Pause" if w["active"] else "▶️ Resume", "callback_data": f"tog:{w['id']}"},
@@ -411,7 +417,7 @@ class Bot:
             await self.apply(chat, wid, True, theatre="" if text.lower() in ("any", "all", "-") else text)
         elif field == "ci":
             city, region, warn = self.resolve_city(text)
-            if warn:
+            if warn and not str(w.get("event_code", "")).startswith("PVR"):
                 await self.send(chat, warn)
             await self.apply(chat, wid, True, city=city, region=region)
         elif field == "dt":

@@ -53,11 +53,12 @@ def list_watches() -> list[dict]:
 
 @mcp.tool()
 def add_watch(movie: str, city: str = "chennai", theatre: str = "", dates: str = "", periods: str = "",
-              interval_sec: int = 180) -> dict:
-    """Start watching a movie. movie: BookMyShow URL, ET code or name. theatre: words that must all appear in
-    the venue name (comma = OR). dates: YYYYMMDD list. periods: morning/afternoon/evening/night."""
+              interval_sec: int = 180, source: str = "auto") -> dict:
+    """Start watching a movie. movie: BookMyShow/PVR URL (moviesessions or seatlayout), ET/PVR code or name.
+    theatre: words that must all appear in the venue name (comma = OR). dates: YYYYMMDD list.
+    periods: morning/afternoon/evening/night. source: auto | bms | pvr (for name search)."""
     return _call("POST", "/watches", json=dict(movie=movie, city=city, theatre=theatre, dates=dates,
-                                                 periods=periods, interval_sec=interval_sec))
+                                                 periods=periods, interval_sec=interval_sec, source=source))
 
 
 @mcp.tool()
@@ -80,15 +81,16 @@ def remove_watch(watch_id: int) -> dict:
 
 @mcp.tool()
 def check_showtimes(movie: str, city: str = "chennai", theatre: str = "", dates: str = "",
-                    periods: str = "") -> dict:
+                    periods: str = "", source: str = "auto") -> dict:
     """One-shot: fetch current showtimes/availability for a movie (optionally one theatre) without saving a watch."""
-    return _call("POST", "/run-sync", json=dict(movie=movie, city=city, theatre=theatre, dates=dates, periods=periods))
+    return _call("POST", "/run-sync", json=dict(movie=movie, city=city, theatre=theatre, dates=dates,
+                                                  periods=periods, source=source))
 
 
 @mcp.tool()
-def search_movies(query: str, city: str = "chennai") -> list[dict]:
-    """Find a movie's BookMyShow event code by name in a city."""
-    return _call("GET", "/movies/search", params={"q": query, "city": city})
+def search_movies(query: str, city: str = "chennai", source: str = "bms") -> list[dict]:
+    """Find a movie's BookMyShow or PVR code by name in a city (source: bms | pvr)."""
+    return _call("GET", "/movies/search", params={"q": query, "city": city, "source": source})
 
 
 @mcp.tool()

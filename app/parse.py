@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field
 from urllib.parse import urlparse
 
 BASE = "https://in.bookmyshow.com"
+PVR_BASE = "https://www.pvrcinemas.com"
 
 AVAIL = {"0": "SOLD OUT", "1": "ALMOST FULL", "2": "FILLING FAST", "3": "AVAILABLE"}
 DATE_STYLE = {"date-selected": "BOOKABLE", "date-default": "BOOKABLE", "date-disabled": "NOT_OPEN"}
@@ -62,6 +63,11 @@ for _k, _v in list(REGIONS.items()):
         REGIONS[_k] = (*_v[:4], geohash(float(_v[2]), float(_v[3])))
 
 MOVIE_PATH = re.compile(r"/movies/(?:(?P<city>[a-z0-9-]+)/)?(?P<slug>[a-z0-9-]+)/(?:buytickets/)?(?P<code>ET\d{8})")
+PVR_MOVIE_PATH = re.compile(
+    r"^/(?:moviesessions|comingsoon)/(?:(?P<city>[^/]+)/)?(?P<slug>[^/]+)/(?P<mid>\d+)(?:/(?P<exp>[^/]+))?/?$"
+)
+PVR_COMING_SHORT = re.compile(r"^/comingsoon/(?P<mid>\d+)/?$")
+PVR_SEAT_PATH = re.compile(r"^/seatlayout(?:-wchat)?/(?P<enc>[^/?#]+)(?:/(?P<city>[^/?#]+))?/?$")
 STOPWORDS = {"mall", "the", "cinema", "cinemas", "theatre", "theater", "multiplex", "screen", "screens",
              "and", "at", "in", "of"}
 
@@ -75,7 +81,20 @@ class MovieRef:
     event_code: str
 
     @property
+    def source(self) -> str:
+        if self.event_code.startswith("PVRSL:"):
+            return "pvr_seat"
+        if self.event_code.startswith("PVR:"):
+            return "pvr"
+        return "bms"
+
+    @property
     def url(self) -> str:
+        if self.event_code.startswith("PVRSL:"):
+            return f"{PVR_BASE}/seatlayout/{self.event_code[6:]}"
+        if self.event_code.startswith("PVR:"):
+            mid = self.event_code[4:]
+            return f"{PVR_BASE}/moviesessions/{self.city}/{self.slug or 'movie'}/{mid}"
         return f"{BASE}/movies/{self.city}/{self.slug}/{self.event_code}"
 
 
@@ -133,16 +152,40 @@ def title_from_slug(slug: str) -> str:
 
 
 def parse_movie_input(text: str, default_city: str) -> MovieRef | None:
-    """A BookMyShow URL (movie or buytickets page) or a bare ET code. None for a free-text name."""
+    """A BookMyShow/PVR URL, ET code, PVR:mid, or PVRSL:encrypted. None for a free-text name."""
     text = (text or "").strip()
     if re.fullmatch(r"ET\d{8}", text, re.I):
         return MovieRef(text.upper(), default_city, "movie", text.upper())
+    m_pvr = re.fullmatch(r"PVR:(\d+)", text, re.I)
+    if m_pvr:
+        code = f"PVR:{m_pvr.group(1)}"
+        return MovieRef(code, default_city, "movie", code)
+    if text.upper().startswith("PVRSL:") and len(text) > 6:
+        enc = text[6:].strip()
+        return MovieRef("PVR Seat Layout", default_city, "seatlayout", f"PVRSL:{enc}")
     if "bookmyshow.com" in text or text.startswith("/movies/"):
         path = urlparse(text if "://" in text else "https://" + text.lstrip("/")).path
         m = MOVIE_PATH.search(path)
         if m:
             return MovieRef(title_from_slug(m.group("slug")), m.group("city") or default_city,
                             m.group("slug"), m.group("code"))
+    low = text.lower()
+    if ("pvrcinemas.com" in low or "inoxmovies.com" in low
+            or low.startswith(("/moviesessions/", "/comingsoon/", "/seatlayout/", "/seatlayout-wchat/"))):
+        path = urlparse(text if "://" in text else "https://" + text.lstrip("/")).path
+        ms = PVR_SEAT_PATH.match(path)
+        if ms:
+            city = (ms.group("city") or default_city).strip().lower()
+            return MovieRef("PVR Seat Layout", city, "seatlayout", f"PVRSL:{ms.group('enc')}")
+        mm = PVR_MOVIE_PATH.match(path)
+        if mm:
+            city = (mm.group("city") or default_city).strip().lower()
+            slug = mm.group("slug").lower()
+            return MovieRef(title_from_slug(slug), city, slug, f"PVR:{mm.group('mid')}")
+        mc = PVR_COMING_SHORT.match(path)
+        if mc:
+            code = f"PVR:{mc.group('mid')}"
+            return MovieRef(code, default_city, "movie", code)
     return None
 
 

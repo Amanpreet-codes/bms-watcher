@@ -8,11 +8,13 @@ import random
 from datetime import datetime, timedelta, timezone
 
 from . import bms as bms_mod
+from . import pvr as pvr_mod
 from . import db, messages, notify, parse
 
 log = logging.getLogger("monitor")
 MIN_INTERVAL = 60
 client = bms_mod.Bms()
+pvr_client = pvr_mod.Pvr()
 
 
 def next_delay(interval_sec: int, jitter_sec: int) -> float:
@@ -61,12 +63,18 @@ def is_checking(wid: int) -> bool:
 async def _run_check(w: dict) -> dict:
     s = db.get_settings()
     notify.broadcast("checking", {"watch_id": w["id"]})
-    r = await bms_mod.check(
-        client, event_code=w["event_code"], city=w["city"], slug=w["slug"], theatre=w["theatre"],
-        dates=w["dates"], periods=w["periods"], region=w["region"],
-        max_dates=int(s.get("max_dates") or 10), browser_fallback=s.get("browser_fallback", "1") == "1",
-        headless=s.get("headless", "1") == "1",
-    )
+    if str(w["event_code"]).startswith("PVR"):
+        r = await pvr_mod.check(
+            pvr_client, event_code=w["event_code"], city=w["city"], slug=w["slug"], theatre=w["theatre"],
+            dates=w["dates"], periods=w["periods"], max_dates=int(s.get("max_dates") or 10),
+        )
+    else:
+        r = await bms_mod.check(
+            client, event_code=w["event_code"], city=w["city"], slug=w["slug"], theatre=w["theatre"],
+            dates=w["dates"], periods=w["periods"], region=w["region"],
+            max_dates=int(s.get("max_dates") or 10), browser_fallback=s.get("browser_fallback", "1") == "1",
+            headless=s.get("headless", "1") == "1",
+        )
     prev_status, old_state = w["status"], w["state"]
     updates: dict = {"status": r.status, "status_detail": r.detail, "last_checked": db.now_iso(),
                      "checks": w["checks"] + 1}
@@ -74,7 +82,7 @@ async def _run_check(w: dict) -> dict:
     updates["next_check"] = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat(timespec="seconds")
     result = {k: v for k, v in r.__dict__.items() if k != "state"}
     updates["last_result"] = result
-    if r.movie_name and (w["title"] in (w["event_code"], "Movie") or w["title"].startswith("ET")):
+    if r.movie_name and (w["title"] in (w["event_code"], "Movie", "PVR Seat Layout") or w["title"].startswith(("ET", "PVR"))):
         updates["title"] = r.movie_name
 
     if r.status != prev_status:

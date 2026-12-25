@@ -115,7 +115,8 @@ def card(w: dict, jitter: int) -> str:
     if w["status"] in ("open", "not_open") and r.get("dates") is not None:
         lines += [e(x) for x in parse.date_summary(r, w["theatre"], w.get("dates", ""))]
     else:
-        status = {"blocked": "🟠 Blocked by BookMyShow", "error": "🔴 Check failed", "pending": "⏳ Not checked yet"}
+        provider = "PVR" if str(w.get("event_code", "")).startswith("PVR") else "BookMyShow"
+        status = {"blocked": f"🟠 Blocked by {provider}", "error": "🔴 Check failed", "pending": "⏳ Not checked yet"}
         lines.append(f"{status.get(w['status'], w['status'])}: {e(w['status_detail'])}")
     if w["status"] == "open" and r.get("shows"):
         sched, sold = schedule_html(r["shows"], max_venues=2)

@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel, Field
 
 from . import bms as bms_mod
+from . import pvr as pvr_mod
 from . import auth, db, monitor, notify, parse
 from .telegram_bot import bot
 
@@ -32,12 +33,13 @@ async def lifespan(_: FastAPI):
         t.cancel()
     await bot.aclose()
     await monitor.client.aclose()
+    await monitor.pvr_client.aclose()
 
 
 app = FastAPI(
-    title="BookMyShow Monitor API",
+    title="BookMyShow & PVR Monitor API",
     version="1.0.0",
-    description="Watch BookMyShow for ticket openings at a city or a specific theatre. "
+    description="Watch BookMyShow or PVR Cinemas for ticket openings at a city, specific theatre, or seatlayout URL. "
                 "Alerts go to Telegram, ntfy and the dashboard. Access is limited to the allowed Telegram "
                 "user IDs (sign in at /login), local requests, or `Authorization: Bearer $BMS_API_TOKEN`.",
     lifespan=lifespan,
@@ -65,8 +67,10 @@ def healthz() -> dict:
 
 # ---------------------------------------------------------------- models
 class WatchIn(BaseModel):
-    movie: str = Field(..., description="BookMyShow movie/buytickets URL, an ET code, or a movie name",
-                       examples=["https://in.bookmyshow.com/movies/chennai/avengers-doomsday/ET00439706"])
+    movie: str = Field(..., description="BookMyShow/PVR URL, ET code, PVR:<mid>, PVRSL:<encrypted>, or a movie name",
+                       examples=["https://in.bookmyshow.com/movies/chennai/avengers-doomsday/ET00439706",
+                                 "https://www.pvrcinemas.com/moviesessions/Delhi-NCR/DUNE-PART-THREE/35313",
+                                 "https://www.pvrcinemas.com/seatlayout/cCw1tGGtMyM4RA7tBa1(EQ=="])
     city: str = Field("chennai", examples=["chennai"])
     theatre: str = Field("", description="Words that must all appear in the venue name; comma = OR",
                          examples=["PVR Phoenix Velachery"])
@@ -74,6 +78,7 @@ class WatchIn(BaseModel):
     periods: str = Field("", description="morning, afternoon, evening, night (comma-separated)")
     region: str = Field("", description="Override BookMyShow region code for cities not built in, e.g. COIM")
     interval_sec: int = Field(180, ge=monitor.MIN_INTERVAL, le=86400)
+    source: str = Field("auto", description="Search source for movie names: auto | bms | pvr")
 
 
 class WatchPatch(BaseModel):
@@ -93,6 +98,7 @@ class RunIn(BaseModel):
     dates: str = ""
     periods: str = ""
     region: str = ""
+    source: str = "auto"
 
 
 class SettingsIn(BaseModel):
@@ -107,15 +113,20 @@ class SettingsIn(BaseModel):
 
 
 # ---------------------------------------------------------------- helpers
-async def resolve_movie(movie: str, city: str) -> parse.MovieRef:
+async def resolve_movie(movie: str, city: str, source: str = "auto") -> parse.MovieRef:
     city = city.strip().lower()
     ref = parse.parse_movie_input(movie, city)
     if ref:
         return ref
+    if source == "pvr":
+        found = await monitor.pvr_client.search_movies(city, movie)
+        if not found:
+            raise HTTPException(404, f"No PVR movie matching '{movie}' in {city}. Paste the PVR URL instead.")
+        return found[0]
     s = db.get_settings()
     found = await monitor.client.search_movies(city, movie, headless=s["headless"] == "1")
     if not found:
-        raise HTTPException(404, f"No movie matching '{movie}' in {city}. Paste the BookMyShow URL instead.")
+        raise HTTPException(404, f"No movie matching '{movie}' in {city}. Paste the BookMyShow or PVR URL instead.")
     return found[0]
 
 
@@ -220,7 +231,7 @@ def list_watches() -> list[dict]:
 
 @app.post("/api/v1/watches", tags=["watches"], status_code=201)
 async def create_watch(body: WatchIn) -> dict:
-    ref = await resolve_movie(body.movie, body.city)
+    ref = await resolve_movie(body.movie, body.city, body.source)
     wid = db.create_watch(title=ref.title, city=ref.city, slug=ref.slug, event_code=ref.event_code,
                           theatre=body.theatre.strip(), dates=body.dates.strip(), periods=body.periods.strip(),
                           region=body.region.strip(), interval_sec=body.interval_sec)
@@ -287,21 +298,29 @@ def dataset() -> list[dict]:
 @app.post("/api/v1/run-sync", tags=["results"])
 async def run_sync(body: RunIn) -> dict:
     """One-shot check without creating a watch: resolve the movie, fetch, filter, return results."""
-    ref = await resolve_movie(body.movie, body.city)
+    ref = await resolve_movie(body.movie, body.city, body.source)
     s = db.get_settings()
-    r = await bms_mod.check(monitor.client, event_code=ref.event_code, city=ref.city, slug=ref.slug,
-                            theatre=body.theatre, dates=body.dates, periods=body.periods, region=body.region,
-                            max_dates=int(s["max_dates"] or 10), browser_fallback=s["browser_fallback"] == "1",
-                            headless=s["headless"] == "1")
+    if ref.event_code.startswith("PVR"):
+        r = await pvr_mod.check(monitor.pvr_client, event_code=ref.event_code, city=ref.city, slug=ref.slug,
+                                theatre=body.theatre, dates=body.dates, periods=body.periods,
+                                max_dates=int(s["max_dates"] or 10))
+    else:
+        r = await bms_mod.check(monitor.client, event_code=ref.event_code, city=ref.city, slug=ref.slug,
+                                theatre=body.theatre, dates=body.dates, periods=body.periods, region=body.region,
+                                max_dates=int(s["max_dates"] or 10), browser_fallback=s["browser_fallback"] == "1",
+                                headless=s["headless"] == "1")
     out = {k: v for k, v in r.__dict__.items() if k != "state"}
     out["movie"] = {"title": r.movie_name or ref.title, "event_code": ref.event_code, "city": ref.city, "url": ref.url}
     return out
 
 
 @app.get("/api/v1/movies/search", tags=["movies"])
-async def search_movies(q: str, city: str = "chennai") -> list[dict]:
-    s = db.get_settings()
-    refs = await monitor.client.search_movies(city.lower(), q, headless=s["headless"] == "1")
+async def search_movies(q: str, city: str = "chennai", source: str = "bms") -> list[dict]:
+    if source == "pvr":
+        refs = await monitor.pvr_client.search_movies(city.lower(), q)
+    else:
+        s = db.get_settings()
+        refs = await monitor.client.search_movies(city.lower(), q, headless=s["headless"] == "1")
     return [{**r.__dict__, "url": r.url} for r in refs]
 
 

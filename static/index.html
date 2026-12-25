@@ -159,9 +159,9 @@ dialog::backdrop{background:rgba(10,12,20,.45)}
     <div class="hero-row">
       <div class="hero-icon">🎬</div>
       <div style="min-width:0;flex:1">
-        <h1>BookMyShow Ticket Monitor</h1>
+        <h1>BookMyShow &amp; PVR Ticket Monitor</h1>
         <div class="slug mono">local/bookmyshow-monitor</div>
-        <p>Watches a movie in your city, or one theatre, and pings you on Telegram, ntfy and this page the moment tickets open, a new date or show appears, or a sold-out show frees up.</p>
+        <p>Watches BookMyShow and PVR Cinemas in your city, at one theatre, or a direct PVR seat-layout URL, and pings you on Telegram, ntfy and this page when tickets open or seats free up.</p>
       </div>
       <div class="hero-actions">
         <button class="btn" onclick="showTab('api')">API</button>
@@ -207,16 +207,17 @@ dialog::backdrop{background:rgba(10,12,20,.45)}
           <div class="card-b">
             <form id="inForm" onsubmit="return false">
               <div class="field">
-                <label class="f" for="iMovie">Movie <span class="req">*</span></label>
-                <div style="display:flex;gap:8px"><input type="text" id="iMovie" placeholder="https://in.bookmyshow.com/movies/chennai/avengers-doomsday/ET00439706  or  doomsday" autocomplete="off">
+                <label class="f" for="iMovie">Movie or URL <span class="req">*</span></label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap"><input style="flex:1;min-width:220px" type="text" id="iMovie" placeholder="BookMyShow / PVR moviesessions or seatlayout URL, or movie name" autocomplete="off">
+                <select id="iSource" style="width:auto" title="Where to search when entering a movie name"><option value="bms">BookMyShow</option><option value="pvr">PVR Cinemas</option></select>
                 <button class="btn" type="button" onclick="searchMovie()">Find</button></div>
-                <div class="hint">Paste a BookMyShow movie or buytickets URL, an <code>ET…</code> code, or type a name and press Find.</div>
+                <div class="hint">Paste any BookMyShow URL, PVR <code>/moviesessions/…</code> or <code>/seatlayout/…</code> URL, <code>ET…</code> / <code>PVR:…</code> code, or type a name and press Find.</div>
                 <div class="cands" id="cands"></div>
               </div>
               <div class="row">
                 <div class="field"><label class="f" for="iCity">City <span class="req">*</span></label>
                   <input type="text" id="iCity" list="cityList" value="chennai"><datalist id="cityList"></datalist>
-                  <div class="hint">BookMyShow city slug, as in the URL.</div></div>
+                  <div class="hint">City slug, e.g. <code>chennai</code> or <code>delhi-ncr</code> (auto-detected from URL).</div></div>
                 <div class="field"><label class="f" for="iInterval">Check every</label>
                   <select id="iInterval"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="180" selected>3 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option><option value="1800">30 minutes</option></select></div>
               </div>
@@ -247,11 +248,11 @@ dialog::backdrop{background:rgba(10,12,20,.45)}
         <div class="stack">
           <div class="card"><div class="card-h"><h3>How it works</h3></div><div class="card-b">
             <ol class="steps">
-              <li>Calls BookMyShow's own showtimes endpoint for the movie, the same data the buytickets page uses.</li>
-              <li>Reads date chips (open or not yet open), venues, showtimes and seat-class availability.</li>
+              <li>Calls BookMyShow's or PVR Cinemas' showtimes / seatlayout API directly.</li>
+              <li>Reads date chips (open or not yet open), venues, showtimes and seat availability.</li>
               <li>Filters by your theatre, dates and time of day.</li>
               <li>Alerts on: <b>first opening</b>, <b>new date</b>, <b>new show</b>, <b>sold-out → available</b>.</li>
-              <li>If Cloudflare blocks plain requests, it switches to a real browser automatically.</li>
+              <li>For BookMyShow, if Cloudflare blocks plain requests, it switches to a real browser automatically.</li>
             </ol></div></div>
           <div class="card"><div class="card-h"><h3>Input JSON</h3></div><div class="card-b" style="padding:0">
             <pre class="code" id="inPreview" style="border-radius:0 0 10px 10px"></pre></div></div>
@@ -420,7 +421,7 @@ function details(w){
   const dates = (r.dates||[]).map(d => `<span class="chip ${d.status==='BOOKABLE'?'ok':''}" title="${esc(d.status)}">${fmtDate(d.date_code)}${d.status==='NOT_OPEN'?' · soon':''}</span>`).join('') || '<span class="sub">none listed</span>';
   const byV = {}; (r.shows||[]).forEach(s => (byV[s.venue_name] ||= []).push(s));
   const shows = Object.entries(byV).map(([v, ss]) => `<div class="venue"><h4>${esc(v)}</h4>${ss.map(s => {
-      const cats = (s.categories||[]).map(c=>`${esc(c.name)} ₹${esc(c.price)} ${c.status==='0'?'✕':c.status==='1'?'!':''}`).join(' · ');
+      const cats = (s.categories||[]).map(c=>`${esc(c.name)}${c.price?' ₹'+esc(c.price):''} ${c.status==='0'?'✕':c.status==='1'?'!':''}`).join(' · ');
       return `<span class="chip ${s.available?'ok':'bad'}" title="${esc(cats)}">${fmtDate(s.date_code)} ${esc(s.time)}${s.screen_attr?' · '+esc(s.screen_attr):''}</span>`; }).join('')}</div>`).join('');
   const venues = (r.all_venues||[]);
   const formats = (r.formats||[]);
@@ -430,7 +431,7 @@ function details(w){
     <div>${venues.length ? `<div class="f">Venues showing it in ${esc(w.city)} (${venues.length}) <span class="sub">click to use as the theatre filter</span></div>
       <div style="max-height:220px;overflow:auto">${venues.map(v=>`<span class="chip" style="cursor:pointer" onclick='setTheatre(${w.id}, ${JSON.stringify(v).replace(/'/g,"&#39;")})'>${esc(v)}</span>`).join('')}</div>`:''}
       ${formats.length ? `<div class="f" style="margin-top:12px">Other formats / versions</div>${formats.map(c=>`<span class="chip mono">${esc(c)}</span> <button class="btn sm ghost" onclick='cloneFor(${w.id},"${esc(c)}")'>＋ watch</button>`).join(' ')}`:''}
-      <div class="sub" style="margin-top:12px">via ${esc(r.via||'?')} · ${r.language?esc(r.language)+' · ':''}<a href="${esc(r.booking_url||'#')}" target="_blank" rel="noopener">open on BookMyShow ↗</a></div></div></div>`;
+      <div class="sub" style="margin-top:12px">via ${esc(r.via||'?')} · ${r.language?esc(r.language)+' · ':''}<a href="${esc(r.booking_url||'#')}" target="_blank" rel="noopener">open on ${String(w.event_code||'').startsWith('PVR')?'PVR Cinemas':'BookMyShow'} ↗</a></div></div></div>`;
 }
 function toggleDetails(id){ expanded.has(id)?expanded.delete(id):expanded.add(id); renderWatches(); }
 async function checkNow(id){ checking.add(id); renderWatches();
@@ -456,18 +457,18 @@ function inputData(){
   if ($('#inJsonWrap').style.display !== 'none') { try { return JSON.parse($('#inJson').value); } catch(e){ throw new Error('Input JSON is invalid'); } }
   return { movie: $('#iMovie').value.trim(), city: $('#iCity').value.trim().toLowerCase() || 'chennai', theatre: $('#iTheatre').value.trim(),
     dates: $('#iDates').value.replace(/\s/g,''), periods: $$('#iPeriods input:checked').map(i=>i.value).join(','),
-    region: $('#iRegion').value.trim(), interval_sec: +$('#iInterval').value };
+    region: $('#iRegion').value.trim(), interval_sec: +$('#iInterval').value, source: $('#iSource').value };
 }
 function updatePreview(){ try { $('#inPreview').textContent = JSON.stringify(inputData(), null, 2); } catch(e){} }
 $('#inForm').addEventListener('input', updatePreview);
 function inputMode(m){ const j = m==='json'; if (j) $('#inJson').value = JSON.stringify(inputData(),null,2);
   $('#inForm').style.display = j?'none':''; $('#inJsonWrap').style.display = j?'':'none'; $('#segForm').classList.toggle('active',!j); $('#segJson').classList.toggle('active',j); }
 async function searchMovie(){
-  const q = $('#iMovie').value.trim(), city = $('#iCity').value.trim().toLowerCase(); if(!q) return;
-  $('#cands').innerHTML = '<span class="sub">Searching BookMyShow…</span>';
-  try { const res = await api(`/movies/search?q=${encodeURIComponent(q)}&city=${encodeURIComponent(city)}`);
+  const q = $('#iMovie').value.trim(), city = $('#iCity').value.trim().toLowerCase(), src = $('#iSource').value; if(!q) return;
+  $('#cands').innerHTML = `<span class="sub">Searching ${src==='pvr'?'PVR Cinemas':'BookMyShow'}…</span>`;
+  try { const res = await api(`/movies/search?q=${encodeURIComponent(q)}&city=${encodeURIComponent(city)}&source=${encodeURIComponent(src)}`);
     $('#cands').innerHTML = res.length ? res.map(m=>`<div class="cand"><div style="flex:1"><b>${esc(m.title)}</b> <span class="sub mono">${esc(m.event_code)}</span></div>
-      <button class="btn sm" type="button" onclick="pickMovie('${esc(m.url)}')">Use</button></div>`).join('') : '<span class="sub">No match. Paste the movie URL from BookMyShow instead.</span>';
+      <button class="btn sm" type="button" onclick="pickMovie('${esc(m.url)}')">Use</button></div>`).join('') : '<span class="sub">No match. Paste the BookMyShow or PVR URL instead.</span>';
   } catch(e){ $('#cands').innerHTML = `<span class="sub">${esc(e.message)}</span>`; } }
 function pickMovie(url){ $('#iMovie').value = url; $('#cands').innerHTML=''; updatePreview(); }
 async function saveWatch(){
@@ -496,7 +497,7 @@ function renderOutput(){
   if (outView === 'json') { $('#outBody').innerHTML = `<pre class="code" style="border-radius:0 0 10px 10px;max-height:600px">${esc(JSON.stringify(items,null,2))}</pre>`; return; }
   $('#outBody').innerHTML = `<div style="overflow:auto"><table><thead><tr><th>Movie</th><th>Venue</th><th>Date</th><th>Time</th><th>Format</th><th>Seats</th></tr></thead><tbody>${
     items.map(s=>`<tr><td>${esc(s.movie)}</td><td>${esc(s.venue_name)}</td><td>${fmtDate(s.date_code)}</td><td class="mono">${esc(s.time)}</td><td>${esc(s.screen_attr)}</td>
-      <td>${(s.categories||[]).map(c=>`<span class="chip ${c.status==='0'?'bad':c.status==='1'||c.status==='2'?'warn':'ok'}">${esc(c.name)} ₹${esc(c.price)} · ${esc(c.label)}</span>`).join('')}</td></tr>`).join('')}</tbody></table></div>`;
+      <td>${(s.categories||[]).map(c=>`<span class="chip ${c.status==='0'?'bad':c.status==='1'||c.status==='2'?'warn':'ok'}">${esc(c.name)}${c.price?' ₹'+esc(c.price):''} · ${esc(c.label)}</span>`).join('')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function download(kind){
   const items = datasetItems(); let blob;

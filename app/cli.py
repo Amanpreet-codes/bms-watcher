@@ -22,6 +22,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import bms as bms_mod
+from . import pvr as pvr_mod
 from . import notify, parse
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -43,7 +44,10 @@ def summary_md(movie: str, theatre: str, r: bms_mod.CheckResult) -> str:
     if r.shows:
         lines += ["| Venue | Date | Time | Format | Seats |", "|---|---|---|---|---|"]
         for s in r.shows:
-            seats = ", ".join(f"{c['name']} ₹{c['price']} {c['label']}" for c in s["categories"])
+            seats = ", ".join(
+                f"{c['name']}{(' ₹' + c['price']) if c['price'] else ''} {c['label']}"
+                for c in s["categories"]
+            )
             lines.append(f"| {s['venue_name']} | {parse.fmt_date(s['date_code'])} | {s['time']} | "
                          f"{s['screen_attr']} | {seats} |")
     elif r.all_venues:
@@ -75,19 +79,27 @@ async def main_async(a: argparse.Namespace) -> int:
         return await send_test_only(a)
     ref = parse.parse_movie_input(a.movie, a.city)
     if not ref:
-        print(f"::error::BMS_MOVIE must be a BookMyShow movie URL or ET code, got {a.movie!r}")
+        print(f"::error::BMS_MOVIE must be a BookMyShow or PVR URL or code, got {a.movie!r}")
         return 2
     state_path = Path(a.state)
     saved = json.loads(state_path.read_text()) if state_path.exists() else {}
     old_state, old_status = saved.get("state", {}), saved.get("status", "pending")
 
-    client = bms_mod.Bms()
-    try:
-        r = await bms_mod.check(client, event_code=ref.event_code, city=ref.city, slug=ref.slug, theatre=a.theatre,
-                                dates=a.dates, periods=a.time, region=a.region, max_dates=a.max_dates,
-                                browser_fallback=a.browser, headless=True)
-    finally:
-        await client.aclose()
+    if ref.event_code.startswith("PVR"):
+        pvr_client = pvr_mod.Pvr()
+        try:
+            r = await pvr_mod.check(pvr_client, event_code=ref.event_code, city=ref.city, slug=ref.slug,
+                                    theatre=a.theatre, dates=a.dates, periods=a.time, max_dates=a.max_dates)
+        finally:
+            await pvr_client.aclose()
+    else:
+        client = bms_mod.Bms()
+        try:
+            r = await bms_mod.check(client, event_code=ref.event_code, city=ref.city, slug=ref.slug, theatre=a.theatre,
+                                    dates=a.dates, periods=a.time, region=a.region, max_dates=a.max_dates,
+                                    browser_fallback=a.browser, headless=True)
+        finally:
+            await client.aclose()
 
     movie = r.movie_name or saved.get("movie") or ref.title
     print(f"[{datetime.now(IST):%Y-%m-%d %H:%M:%S} IST] {movie} ({ref.event_code}, {ref.city})"
