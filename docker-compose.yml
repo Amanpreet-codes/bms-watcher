@@ -21,6 +21,8 @@ services:
       - BMS_DATA_DIR=/data
       - HTTPS_PROXY=http://tailscale:1080
       - HTTP_PROXY=http://tailscale:1080
+      - NO_PROXY=127.0.0.1,localhost
+      - no_proxy=127.0.0.1,localhost
       - BMS_TELEGRAM_BOT_TOKEN=${BMS_TELEGRAM_BOT_TOKEN}
       - BMS_TELEGRAM_CHAT_ID=${BMS_TELEGRAM_CHAT_ID}
     ports:
